@@ -25,6 +25,7 @@ import android.view.inputmethod.EditorInfo;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import dev.juruc.pixelvoice.InlineDictation;
 import helium314.keyboard.compat.AppWorkarounds;
 import helium314.keyboard.event.Event;
 import helium314.keyboard.event.InputTransaction;
@@ -269,6 +270,21 @@ public final class InputLogic {
         inputTransaction.setDidAffectContents();
         inputTransaction.requireShiftUpdate(InputTransaction.SHIFT_UPDATE_NOW);
         return inputTransaction;
+    }
+
+    public InlineDictation.DispatchOutcome applyDictationEdit(final InlineDictation.Edit edit) {
+        mLatinIME.mHandler.cancelResumeSuggestions();
+        mLatinIME.mHandler.cancelUpdateSuggestionStrip();
+        mInputLogicHandler.reset();
+        resetComposingState(true /* alsoResetLastComposedWord */);
+        mSpaceState = SpaceState.NONE;
+        // Backspace must not treat the transcript as one multi-character key insertion.
+        mEnteredText = null;
+        mJustRevertedACommit = false;
+        mIsAutoCorrectionIndicatorOn = false;
+        cancelDoubleSpacePeriodCountdown();
+        setInlineEmojiSearchAction(false);
+        return mConnection.applyDictationEdit(edit);
     }
 
     /**
@@ -624,6 +640,7 @@ public final class InputLogic {
     // TODO: on the long term, this method should become private, but it will be difficult.
     // Especially, how do we deal with InputMethodService.onDisplayCompletions?
     public void setSuggestedWords(final SuggestedWords suggestedWords) {
+        if (mLatinIME.ownsDictationComposition()) return;
         if (!suggestedWords.isEmpty()) {
             final SuggestedWordInfo suggestedWordInfo;
             if (suggestedWords.getWillAutoCorrect()) {
@@ -1703,6 +1720,7 @@ public final class InputLogic {
     }
 
     public void performUpdateSuggestionStripSync(SettingsValues settingsValues, InputStyle inputStyle) {
+        if (mLatinIME.ownsDictationComposition()) return;
         long startTimeMillis = 0;
         if (DebugFlags.DEBUG_ENABLED) {
             startTimeMillis = SystemClock.elapsedRealtime();
@@ -1770,6 +1788,7 @@ public final class InputLogic {
      * @param settingsValues the current values of the settings.
      */
     public void restartSuggestionsOnWordTouchedByCursor(SettingsValues settingsValues) {
+        if (mLatinIME.ownsDictationComposition()) return;
         // HACK: We may want to special-case some apps that exhibit bad behavior in case of
         // recorrection. This is a temporary, stopgap measure that will be removed later.
         // TODO: remove this.
@@ -2468,6 +2487,7 @@ public final class InputLogic {
      */
     public boolean retryResetCachesAndReturnSuccess(final boolean tryResumeSuggestions,
             final int remainingTries, final LatinIME.UIHandler handler) {
+        if (mLatinIME.ownsDictationComposition()) return true;
         final boolean shouldFinishComposition = mConnection.hasSelection()
                 || !mConnection.isCursorPositionKnown();
         if (!mConnection.resetCachesUponCursorMoveAndReturnSuccess(

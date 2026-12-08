@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0 AND GPL-3.0-only
 package helium314.keyboard.latin
 
-import android.app.Application
 import android.content.Context
 import android.os.Build
+import dev.juruc.pixelvoice.VoiceApplication
 import helium314.keyboard.keyboard.emoji.SupportedEmojis
 import helium314.keyboard.latin.define.DebugFlags
 import helium314.keyboard.latin.dictionary.ExpandableDictionaryUtils
@@ -21,7 +21,7 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
-class App : Application() {
+class App : VoiceApplication() {
     override fun onCreate() {
         super.onCreate()
         app = this

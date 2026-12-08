@@ -224,7 +224,7 @@ class KeyboardSwitcher private constructor() {
             return
         }
         val stripContainer = inputView.stripContainer
-        val stripHeight = if (stripContainer.isShown) stripContainer.height else 0
+        val stripHeight = (if (stripContainer.isShown) stripContainer.height else 0) + latinIME.dictationControlsHeight
         var visibleTopY = inputHeight - (if (visibleKeyboardView.isShown) visibleKeyboardView.height else 0) - stripHeight
         if (Settings.getValues().mIsFloatingKeyboard)
             visibleTopY = themeContext.resources.displayMetrics.heightPixels
@@ -665,7 +665,7 @@ class KeyboardSwitcher private constructor() {
             inputView.keyboardView.setKeyboard(newKeyboard)
             inputView.root.setKeyboardTopPadding(newKeyboard.mTopPadding)
             inputView.keyboardView.setKeyPreviewPopupEnabled(currentSettingsValues.mKeyPreviewPopupOn)
-            inputView.keyboardView.updateShortcutKey(richImm.isShortcutImeReady)
+            inputView.keyboardView.updateShortcutKey(true)
             val subtypeChanged = (oldKeyboard == null) || newKeyboard.mId.subtype != oldKeyboard.mId.subtype
             val languageOnSpacebarFormatType = LanguageOnSpacebarUtils.getLanguageOnSpacebarFormatType(newKeyboard.mId.subtype)
             val hasMultipleEnabledIMEsOrSubtypes = richImm.hasMultipleEnabledIMEsOrSubtypes(true)
