@@ -1,0 +1,9 @@
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="?android:attr/colorControlHighlight">
+    <item>
+        <shape>
+            <solid android:color="@color/voice_button_fill" />
+            <corners android:radius="@dimen/voice_radius" />
+        </shape>
+    </item>
+</ripple>

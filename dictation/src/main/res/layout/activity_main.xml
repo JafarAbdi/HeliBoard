@@ -1,217 +1,231 @@
-<?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fillViewport="true">
+    android:fitsSystemWindows="true">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="24dp">
+        android:paddingHorizontal="@dimen/voice_inset"
+        android:paddingVertical="@dimen/voice_section_gap">
 
         <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            style="@style/VoiceHeading"
+            android:layout_marginTop="0dp"
+            android:letterSpacing="-0.015"
             android:text="@string/title"
-            android:textColor="#15161A"
-            android:textSize="30sp"
-            android:textStyle="bold" />
+            android:textSize="@dimen/voice_title" />
 
         <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            style="@style/VoiceCaption"
             android:text="@string/subtitle"
-            android:textColor="#555963"
-            android:textSize="16sp" />
+            android:textSize="@dimen/voice_body" />
+
+        <TextView
+            style="@style/VoiceHeading"
+            android:text="@string/dictate" />
+
+        <TextView
+            android:id="@+id/recordingStatus"
+            style="@style/VoiceCaption"
+            android:accessibilityLiveRegion="polite"
+            android:text="@string/state_loading" />
+
+        <EditText
+            android:id="@+id/transcript"
+            style="@style/VoiceBody"
+            android:layout_marginTop="@dimen/voice_gap"
+            android:background="@drawable/voice_transcript"
+            android:gravity="top|start"
+            android:hint="@string/transcript_hint"
+            android:importantForAutofill="no"
+            android:inputType="textCapSentences|textMultiLine"
+            android:minLines="4"
+            android:padding="@dimen/voice_gap"
+            android:textColorHint="@color/voice_secondary" />
+
+        <TextView
+            android:id="@+id/beforeRefiner"
+            style="@style/VoiceCaption"
+            android:layout_marginTop="@dimen/voice_gap"
+            android:textIsSelectable="true"
+            android:visibility="gone" />
+
+        <LinearLayout
+            style="@style/VoiceRow"
+            android:layout_marginTop="@dimen/voice_gap">
+
+            <Button
+                android:id="@+id/recordButton"
+                style="@style/VoicePrimary"
+                android:text="@string/record" />
+
+            <Button
+                android:id="@+id/stopButton"
+                style="@style/VoicePrimary"
+                android:text="@string/stop"
+                android:visibility="gone" />
+
+            <Button
+                android:id="@+id/cancelButton"
+                style="@style/VoiceAction"
+                android:gravity="center"
+                android:paddingStart="0dp"
+                android:paddingEnd="0dp"
+                android:text="@string/cancel"
+                android:visibility="gone" />
+
+            <Button
+                android:id="@+id/copyButton"
+                style="@style/VoiceAction"
+                android:gravity="center"
+                android:paddingStart="0dp"
+                android:paddingEnd="0dp"
+                android:text="@string/copy"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/reviewDictationButton"
+            style="@style/VoiceAction"
+            android:text="@string/review_dictation"
+            android:visibility="gone" />
+
+        <TextView style="@style/VoiceHeading" android:text="@string/refiner_title" />
+
+        <Switch
+            android:id="@+id/refinerEnabled"
+            style="@style/VoiceBody"
+            android:minHeight="@dimen/voice_target"
+            android:text="@string/refiner_enabled" />
+
+        <LinearLayout android:id="@+id/modeRow" style="@style/VoiceRow">
+            <TextView
+                style="@style/VoiceBody"
+                android:layout_width="wrap_content"
+                android:layout_weight="1"
+                android:labelFor="@+id/writingMode"
+                android:text="@string/writing_mode" />
+
+            <Spinner
+                android:id="@id/writingMode"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:entries="@array/writing_modes"
+                android:minHeight="@dimen/voice_target" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/autoHint"
+            style="@style/VoiceCaption"
+            android:text="@string/auto_hint" />
+
+        <TextView
+            style="@style/VoiceBody"
+            android:layout_marginTop="@dimen/voice_gap"
+            android:labelFor="@+id/vocabulary"
+            android:text="@string/vocabulary" />
+
+        <EditText
+            android:id="@id/vocabulary"
+            style="@style/VoiceBody"
+            android:layout_marginTop="@dimen/voice_caption_gap"
+            android:background="@drawable/voice_transcript"
+            android:gravity="top|start"
+            android:importantForAutofill="no"
+            android:inputType="textMultiLine|textNoSuggestions"
+            android:minLines="2"
+            android:padding="@dimen/voice_gap" />
+
+        <TextView
+            style="@style/VoiceCaption"
+            android:text="@string/vocabulary_hint" />
+
+        <TextView
+            android:id="@+id/refinerStatus"
+            style="@style/VoiceCaption"
+            android:layout_marginTop="@dimen/voice_gap"
+            android:accessibilityLiveRegion="polite" />
+
+        <LinearLayout android:id="@+id/refinerActions" style="@style/VoiceRow">
+            <Button
+                android:id="@+id/downloadRefinerButton"
+                style="@style/VoiceAction"
+                android:text="@string/download_refiner" />
+
+            <Button
+                android:id="@+id/importRefinerButton"
+                style="@style/VoiceAction"
+                android:text="@string/import_refiner" />
+        </LinearLayout>
+
+        <TextView style="@style/VoiceHeading" android:text="@string/speech_model" />
 
         <TextView
             android:id="@+id/modelStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="28dp"
-            android:text="@string/model_required"
-            android:textColor="#30333A"
-            android:textSize="15sp" />
+            style="@style/VoiceCaption"
+            android:accessibilityLiveRegion="polite"
+            android:text="@string/model_verifying" />
 
         <ProgressBar
             android:id="@+id/modelProgress"
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
-            android:layout_height="8dp"
-            android:layout_marginTop="12dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/voice_gap"
             android:contentDescription="@string/model_progress"
-            android:max="100"
             android:visibility="gone" />
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="horizontal">
-
+        <LinearLayout android:id="@+id/modelActions" style="@style/VoiceRow">
             <Button
                 android:id="@+id/downloadButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
+                style="@style/VoiceAction"
                 android:text="@string/download_model" />
 
             <Button
                 android:id="@+id/importButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
+                style="@style/VoiceAction"
                 android:text="@string/import_model" />
         </LinearLayout>
 
         <Button
             android:id="@+id/cancelModelButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            style="@style/VoiceAction"
             android:text="@string/cancel_model"
             android:visibility="gone" />
 
-        <TextView
-            android:id="@+id/recordingStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:text="@string/state_loading"
-            android:textColor="#345FDD"
-            android:textSize="18sp"
-            android:textStyle="bold" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="horizontal">
-
-            <Button
-                android:id="@+id/recordButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/record" />
-
-            <Button
-                android:id="@+id/stopButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:text="@string/stop" />
-
-            <Button
-                android:id="@+id/cancelButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:text="@string/cancel" />
-        </LinearLayout>
-
-        <EditText
-            android:id="@+id/transcript"
-            android:layout_width="match_parent"
-            android:layout_height="240dp"
-            android:layout_marginTop="18dp"
-            android:background="#FFFFFF"
-            android:gravity="top|start"
-            android:hint="@string/transcript_hint"
-            android:importantForAutofill="no"
-            android:inputType="textCapSentences|textMultiLine"
-            android:padding="16dp"
-            android:scrollbars="vertical"
-            android:textColor="#15161A"
-            android:textSize="18sp" />
-
-        <Button
-            android:id="@+id/copyButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/copy" />
-
-        <Button
-            android:id="@+id/reviewDictationButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/review_dictation"
-            android:visibility="gone" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:text="@string/keyboard_setup"
-            android:textColor="#15161A"
-            android:textSize="18sp"
-            android:textStyle="bold" />
+        <TextView style="@style/VoiceHeading" android:text="@string/keyboard_setup" />
 
         <TextView
             android:id="@+id/setupHint"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            style="@style/VoiceCaption"
             android:text="@string/setup_hint"
-            android:textColor="#345FDD"
-            android:textSize="14sp"
             android:visibility="gone" />
 
         <Button
             android:id="@+id/microphoneButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            style="@style/VoiceAction"
             android:text="@string/grant_microphone" />
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
+        <Button
+            android:id="@+id/enableKeyboardButton"
+            style="@style/VoiceAction"
+            android:text="@string/enable_keyboard" />
 
-            <Button
-                android:id="@+id/enableKeyboardButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/enable_keyboard" />
-
-            <Button
-                android:id="@+id/chooseKeyboardButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:text="@string/choose_keyboard" />
-        </LinearLayout>
+        <Button
+            android:id="@+id/chooseKeyboardButton"
+            style="@style/VoiceAction"
+            android:text="@string/choose_keyboard" />
 
         <Button
             android:id="@+id/keyboardSettingsButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            style="@style/VoiceAction"
             android:text="@string/keyboard_settings" />
 
         <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:text="@string/english_note"
-            android:textColor="#555963"
-            android:textSize="14sp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:layout_marginBottom="24dp"
-            android:text="@string/lifecycle_note"
-            android:textColor="#555963"
-            android:textSize="14sp" />
+            style="@style/VoiceCaption"
+            android:layout_marginTop="@dimen/voice_section_gap"
+            android:text="@string/recording_note" />
     </LinearLayout>
 </ScrollView>

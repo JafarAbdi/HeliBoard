@@ -196,8 +196,12 @@ Java_dev_juruc_pixelvoice_NativeEngine_nativeLoad(JNIEnv * env, jclass, jlong ha
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_dev_juruc_pixelvoice_NativeEngine_nativeStart(JNIEnv * env, jclass, jlong handle) noexcept {
-    guarded_void(env, [&] { engine_from(handle)->start(); });
+Java_dev_juruc_pixelvoice_NativeEngine_nativeStart(JNIEnv * env, jclass, jlong handle, jstring mode,
+                                                  jstring vocabulary, jstring before_cursor) noexcept {
+    guarded_void(env, [&] {
+        engine_from(handle)->start({java_string_to_utf8(env, mode), java_string_to_utf8(env, vocabulary),
+                                    java_string_to_utf8(env, before_cursor)});
+    });
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -219,10 +223,16 @@ Java_dev_juruc_pixelvoice_NativeEngine_nativeFeed(JNIEnv * env, jclass, jlong ha
     });
 }
 
-extern "C" JNIEXPORT jstring JNICALL
+extern "C" JNIEXPORT jobjectArray JNICALL
 Java_dev_juruc_pixelvoice_NativeEngine_nativeFinish(JNIEnv * env, jclass, jlong handle) noexcept {
-    return guarded(env, static_cast<jstring>(nullptr), [&] {
-        return utf8_to_java_string(env, engine_from(handle)->finish());
+    return guarded(env, static_cast<jobjectArray>(nullptr), [&] {
+        const auto result = engine_from(handle)->finish();
+        auto strings = env->NewObjectArray(2, env->FindClass("java/lang/String"), nullptr);
+        if (strings) {
+            env->SetObjectArrayElement(strings, 0, utf8_to_java_string(env, result.raw));
+            env->SetObjectArrayElement(strings, 1, utf8_to_java_string(env, result.text));
+        }
+        return strings;
     });
 }
 

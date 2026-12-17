@@ -1,0 +1,5 @@
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/voice_field" />
+    <stroke android:width="@dimen/voice_stroke" android:color="@color/voice_field_border" />
+    <corners android:radius="@dimen/voice_radius" />
+</shape>

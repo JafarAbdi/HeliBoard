@@ -1,0 +1,13 @@
+<resources>
+    <dimen name="voice_inset">20dp</dimen>
+    <dimen name="voice_section_gap">24dp</dimen>
+    <dimen name="voice_gap">12dp</dimen>
+    <dimen name="voice_caption_gap">4dp</dimen>
+    <dimen name="voice_target">48dp</dimen>
+    <dimen name="voice_title">30sp</dimen>
+    <dimen name="voice_heading">20sp</dimen>
+    <dimen name="voice_body">16sp</dimen>
+    <dimen name="voice_caption">14sp</dimen>
+    <dimen name="voice_radius">8dp</dimen>
+    <dimen name="voice_stroke">1dp</dimen>
+</resources>

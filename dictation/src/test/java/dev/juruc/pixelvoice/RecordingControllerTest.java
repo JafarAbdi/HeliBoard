@@ -24,6 +24,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 public final class RecordingControllerTest {
+    private static final RefineRequest MINIMAL_REQUEST = new RefineRequest(WritingMode.MINIMAL, List.of(), "");
+
     private RecordingController controller;
 
     @After
@@ -38,7 +40,7 @@ public final class RecordingControllerTest {
         FakeAudioFactory audio = new FakeAudioFactory(new short[][] {{1}});
         controller = new RecordingController(new FakeEngine(), audio, new ListenerAdapter(), Runnable::run);
 
-        assertThrows(IllegalStateException.class, controller::startRecording);
+        assertThrows(IllegalStateException.class, () -> controller.startRecording(MINIMAL_REQUEST));
         assertFalse(audio.sourceAlive);
     }
 
@@ -58,7 +60,7 @@ public final class RecordingControllerTest {
         }, Runnable::run, inference);
         try {
             controller.loadModel("model.gguf");
-            controller.startRecording();
+            controller.startRecording(MINIMAL_REQUEST);
             assertTrue(audio.allBlocksRead.await(5, TimeUnit.SECONDS));
             assertEquals(0, engine.loadCount.get());
             assertTrue(engine.blocks.isEmpty());
@@ -87,7 +89,7 @@ public final class RecordingControllerTest {
         try {
             controller.loadModel("model.gguf");
             await(engine.loadEntered);
-            long generation = controller.startRecording();
+            long generation = controller.startRecording(MINIMAL_REQUEST);
             await(audio.allBlocksRead);
             assertEquals(0, engine.starts.get());
             assertTrue(engine.blocks.isEmpty());
@@ -124,7 +126,7 @@ public final class RecordingControllerTest {
         try {
             controller.loadModel("model.gguf");
             await(engine.loadEntered);
-            long generation = controller.startRecording();
+            long generation = controller.startRecording(MINIMAL_REQUEST);
             await(audio.allBlocksRead);
             controller.cancel();
             controller.captureClosure(generation).toCompletableFuture().get(5, TimeUnit.SECONDS);
@@ -140,7 +142,7 @@ public final class RecordingControllerTest {
         assertTrue(transcripts.isEmpty());
         assertEquals(RecordingController.State.READY, controller.state());
 
-        controller.startRecording();
+        controller.startRecording(MINIMAL_REQUEST);
         controller.stop();
         inference.submit(() -> {}).get(5, TimeUnit.SECONDS);
         assertEquals(1, engine.loadCount.get());
@@ -169,7 +171,7 @@ public final class RecordingControllerTest {
         try {
             controller.loadModel("model.gguf");
             await(engine.loadEntered);
-            long generation = controller.startRecording();
+            long generation = controller.startRecording(MINIMAL_REQUEST);
             await(audio.readEntered);
             controller.close();
             await(audio.closeEntered);
@@ -229,7 +231,7 @@ public final class RecordingControllerTest {
         try {
             controller.loadModel("model.gguf");
             await(engine.loadEntered);
-            generation = controller.startRecording();
+            generation = controller.startRecording(MINIMAL_REQUEST);
             await(failShutdown ? failingAudio.readEntered : audio.allBlocksRead);
         } finally {
             engine.allowLoad.countDown();
@@ -274,7 +276,7 @@ public final class RecordingControllerTest {
         AtomicInteger transcripts = new AtomicInteger();
         FakeEngine engine = new FakeEngine() {
             @Override
-            public void start() {
+            public void start(RefineRequest request) {
                 await(captureQueued);
                 await(allowInference);
             }
@@ -286,9 +288,9 @@ public final class RecordingControllerTest {
             }
 
             @Override
-            public String finish() {
+            public Transcript finish() {
                 clock.addAndGet(40);
-                return "final";
+                return new Transcript("final", "final");
             }
         };
         RecordingController.AudioSourceFactory audio = new RecordingController.AudioSourceFactory() {
@@ -344,7 +346,7 @@ public final class RecordingControllerTest {
         controller.loadModel("model.gguf");
         inference.submit(() -> {}).get(5, TimeUnit.SECONDS);
         ui.clear();
-        controller.startRecording();
+        controller.startRecording(MINIMAL_REQUEST);
         ui.remove().run();
         assertTrue(captureQueued.await(5, TimeUnit.SECONDS));
         clock.set(50);
@@ -382,6 +384,7 @@ public final class RecordingControllerTest {
         FakeAudioFactory audio = new FakeAudioFactory(new short[][] {{1, 2}, {3}, {4, 5, 6}});
         AtomicReference<String> finalText = new AtomicReference<>();
         CountDownLatch ready = new CountDownLatch(1);
+        List<Transcript> refined = new ArrayList<>();
         CountDownLatch readyAfterStop = new CountDownLatch(2);
         CountDownLatch finished = new CountDownLatch(1);
         ExecutorService inference = Executors.newSingleThreadExecutor();
@@ -398,6 +401,11 @@ public final class RecordingControllerTest {
                     }
 
                     @Override
+                    public void onRefined(long generation, Transcript result) {
+                        refined.add(result);
+                    }
+
+                    @Override
                     public void onTranscript(long generation, String text, boolean isFinal) {
                         if (isFinal) {
                             finalText.set(text);
@@ -410,11 +418,12 @@ public final class RecordingControllerTest {
 
         controller.loadModel("model.gguf");
         assertTrue(ready.await(5, TimeUnit.SECONDS));
-        controller.startRecording();
+        controller.startRecording(MINIMAL_REQUEST);
         assertTrue(audio.allBlocksRead.await(5, TimeUnit.SECONDS));
         controller.stop();
         assertTrue(finished.await(5, TimeUnit.SECONDS));
         assertTrue(readyAfterStop.await(5, TimeUnit.SECONDS));
+        assertEquals(List.of(new Transcript("raw:6", "final:6")), refined);
 
         assertEquals("final:6", finalText.get());
         assertEquals(3, engine.blocks.size());
@@ -456,7 +465,7 @@ public final class RecordingControllerTest {
 
         controller.loadModel("model.gguf");
         assertTrue(initialReady.await(5, TimeUnit.SECONDS));
-        controller.startRecording();
+        controller.startRecording(MINIMAL_REQUEST);
         assertTrue(audio.readEntered.await(5, TimeUnit.SECONDS));
         controller.cancel();
         assertTrue(audio.closeEntered.await(5, TimeUnit.SECONDS));
@@ -493,7 +502,7 @@ public final class RecordingControllerTest {
 
         controller.loadModel("model.gguf");
         assertTrue(initialReady.await(5, TimeUnit.SECONDS));
-        controller.startRecording();
+        controller.startRecording(MINIMAL_REQUEST);
         assertTrue(audio.createEntered.await(5, TimeUnit.SECONDS));
         controller.cancel();
         assertEquals(RecordingController.State.CANCELLING, controller.state());
@@ -538,7 +547,7 @@ public final class RecordingControllerTest {
 
         controller.loadModel("model.gguf");
         assertTrue(initialReady.await(5, TimeUnit.SECONDS));
-        controller.startRecording();
+        controller.startRecording(MINIMAL_REQUEST);
         assertTrue(audio.readEntered.await(5, TimeUnit.SECONDS));
         controller.stop();
         assertTrue(errorReported.await(5, TimeUnit.SECONDS));
@@ -587,12 +596,12 @@ public final class RecordingControllerTest {
 
         controller.loadModel("model.gguf");
         assertTrue(firstReady.await(5, TimeUnit.SECONDS));
-        controller.startRecording();
+        controller.startRecording(MINIMAL_REQUEST);
         assertTrue(errorReported.await(5, TimeUnit.SECONDS));
         assertTrue(recoveredReady.await(5, TimeUnit.SECONDS));
         assertEquals("Microphone read failed with code -7", errorMessage.get());
 
-        controller.startRecording();
+        controller.startRecording(MINIMAL_REQUEST);
         assertTrue(audio.retryReadEntered.await(5, TimeUnit.SECONDS));
         controller.stop();
         assertTrue(retryReady.await(5, TimeUnit.SECONDS));
@@ -621,7 +630,7 @@ public final class RecordingControllerTest {
 
         controller.loadModel("model.gguf");
         assertTrue(ready.await(5, TimeUnit.SECONDS));
-        controller.startRecording();
+        controller.startRecording(MINIMAL_REQUEST);
         assertTrue(audio.readEntered.await(5, TimeUnit.SECONDS));
         controller.close();
         controller = null;
@@ -673,7 +682,7 @@ public final class RecordingControllerTest {
 
         controller.loadModel("model.gguf");
         assertTrue(firstReady.await(5, TimeUnit.SECONDS));
-        controller.startRecording();
+        controller.startRecording(MINIMAL_REQUEST);
         assertTrue(engine.feedEntered.await(5, TimeUnit.SECONDS));
         controller.cancel();
         assertTrue(secondReady.await(5, TimeUnit.SECONDS));
@@ -729,7 +738,7 @@ public final class RecordingControllerTest {
 
         controller.loadModel("model.gguf");
         assertTrue(firstReady.await(5, TimeUnit.SECONDS));
-        controller.startRecording();
+        controller.startRecording(MINIMAL_REQUEST);
         assertTrue(preview.await(5, TimeUnit.SECONDS));
         controller.stop();
         assertTrue(engine.finishEntered.await(5, TimeUnit.SECONDS));
@@ -788,7 +797,7 @@ public final class RecordingControllerTest {
 
         controller.loadModel("model.gguf");
         assertTrue(firstReady.await(5, TimeUnit.SECONDS));
-        controller.startRecording();
+        controller.startRecording(MINIMAL_REQUEST);
         assertTrue(preview.await(5, TimeUnit.SECONDS));
         assertTrue(engine.backlogFeedEntered.await(5, TimeUnit.SECONDS));
         controller.stop();
@@ -832,7 +841,7 @@ public final class RecordingControllerTest {
         }
 
         @Override
-        public void start() {}
+        public void start(RefineRequest request) {}
 
         @Override
         public String feed(short[] pcm) {
@@ -841,9 +850,9 @@ public final class RecordingControllerTest {
         }
 
         @Override
-        public String finish() {
+        public Transcript finish() {
             int samples = blocks.stream().mapToInt(block -> block.length).sum();
-            return "final:" + samples;
+            return new Transcript("raw:" + samples, "final:" + samples);
         }
 
         @Override
@@ -876,7 +885,7 @@ public final class RecordingControllerTest {
         }
 
         @Override
-        public void start() {
+        public void start(RefineRequest request) {
             starts.incrementAndGet();
         }
 
@@ -935,7 +944,7 @@ public final class RecordingControllerTest {
         final CountDownLatch cancelSignal = new CountDownLatch(1);
 
         @Override
-        public String finish() {
+        public Transcript finish() {
             finishEntered.countDown();
             try {
                 cancelSignal.await();
@@ -973,9 +982,9 @@ public final class RecordingControllerTest {
         }
 
         @Override
-        public String finish() {
+        public Transcript finish() {
             finishCount.incrementAndGet();
-            return "unexpected final";
+            return new Transcript("unexpected final", "unexpected final");
         }
 
         @Override

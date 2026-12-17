@@ -34,14 +34,25 @@ endif()
 add_subdirectory(third_party/transcribe.cpp transcribe-build)
 target_include_directories(transcribe PUBLIC third_party/transcribe.cpp/include)
 
+# llama.cpp reuses transcribe.cpp's ggml target (same upstream sync), so the library holds one ggml.
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_COMMON OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_APP OFF CACHE BOOL "" FORCE)
+set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
+add_subdirectory(third_party/llama.cpp llama-build)
+
 add_library(pixel_voice_engine STATIC
     dictation/src/main/cpp/engine.cpp
 )
 target_include_directories(pixel_voice_engine
     PUBLIC dictation/src/main/cpp
-    PRIVATE third_party/transcribe.cpp/include
+    PRIVATE third_party/transcribe.cpp/include third_party/llama.cpp/src
 )
-target_link_libraries(pixel_voice_engine PUBLIC transcribe)
+target_link_libraries(pixel_voice_engine PUBLIC transcribe llama)
 
 if(ANDROID)
     add_library(pixelvoice_jni SHARED dictation/src/main/cpp/native_bridge.cpp)

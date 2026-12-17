@@ -13,8 +13,9 @@ final class NativeEngine implements RecordingController.Engine, AutoCloseable {
     }
 
     @Override
-    public void start() {
-        nativeStart(requireHandle());
+    public void start(RefineRequest request) {
+        nativeStart(requireHandle(), request.mode().name(), String.join(", ", request.vocabulary()),
+                request.beforeCursor());
     }
 
     @Override
@@ -23,8 +24,9 @@ final class NativeEngine implements RecordingController.Engine, AutoCloseable {
     }
 
     @Override
-    public String finish() {
-        return nativeFinish(requireHandle());
+    public Transcript finish() {
+        String[] result = nativeFinish(requireHandle());
+        return new Transcript(result[0], result[1]);
     }
 
     @Override
@@ -62,11 +64,11 @@ final class NativeEngine implements RecordingController.Engine, AutoCloseable {
 
     private static native void nativeLoad(long handle, String modelPath);
 
-    private static native void nativeStart(long handle);
+    private static native void nativeStart(long handle, String mode, String vocabulary, String beforeCursor);
 
     private static native String nativeFeed(long handle, short[] pcm);
 
-    private static native String nativeFinish(long handle);
+    private static native String[] nativeFinish(long handle);
 
     private static native void nativeCancel(long handle);
 

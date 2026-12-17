@@ -14,6 +14,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 
+record Transcript(String raw, String text) {}
+
 final class RecordingController implements AutoCloseable {
     enum State {
         LOADING,
@@ -27,11 +29,11 @@ final class RecordingController implements AutoCloseable {
     interface Engine extends AutoCloseable {
         void load(String modelPath);
 
-        void start();
+        void start(RefineRequest request);
 
         String feed(short[] pcm);
 
-        String finish();
+        Transcript finish();
 
         void cancel();
 
@@ -62,6 +64,8 @@ final class RecordingController implements AutoCloseable {
         void onState(long generation, State state);
 
         void onTranscript(long generation, String text, boolean isFinal);
+
+        default void onRefined(long generation, Transcript result) {}
 
         void onError(long generation, String message);
 
@@ -214,7 +218,7 @@ final class RecordingController implements AutoCloseable {
         return loadGeneration;
     }
 
-    synchronized long startRecording() {
+    synchronized long startRecording(RefineRequest request) {
         requireOpen();
         if (state != State.READY && (state != State.LOADING || modelLoad == null)) {
             throw new IllegalStateException("Recorder is not ready");
@@ -224,7 +228,7 @@ final class RecordingController implements AutoCloseable {
         captureClosure = new CaptureClosure(next.generation, next.captureClosure);
         setStateLocked(State.RECORDING, next.generation);
 
-        inferenceExecutor.execute(() -> runInference(next));
+        inferenceExecutor.execute(() -> runInference(next, request));
         Thread captureThread = new Thread(() -> runCapture(next), "pixel-voice-capture");
         captureThread.setDaemon(true);
         captureThread.start();
@@ -329,7 +333,7 @@ final class RecordingController implements AutoCloseable {
         }
     }
 
-    private void runInference(Session current) {
+    private void runInference(Session current, RefineRequest request) {
         try {
             current.modelLoad.join();
         } catch (CompletionException error) {
@@ -346,7 +350,7 @@ final class RecordingController implements AutoCloseable {
                 completeCancellation(current);
                 return;
             }
-            engine.start();
+            engine.start(request);
             while (true) {
                 CaptureMessage message = current.queue.take();
                 if (message instanceof AudioBlock block) {
@@ -366,7 +370,7 @@ final class RecordingController implements AutoCloseable {
                         current.feedMaxNanos = Math.max(current.feedMaxNanos, feedNanos);
                         cancellableCallInProgress = false;
                         if (current.terminal.get() != Terminal.CANCEL) {
-                            postTranscript(current, preview, false);
+                            postTranscript(current, new Transcript(preview, preview), false);
                         }
                     }
                     continue;
@@ -380,13 +384,13 @@ final class RecordingController implements AutoCloseable {
                 } else {
                     cancellableCallInProgress = true;
                     long finalizeStartedNanos = nanoTime.getAsLong();
-                    String finalText = engine.finish();
+                    Transcript result = engine.finish();
                     current.finalizeNanos = nanoTime.getAsLong() - finalizeStartedNanos;
                     cancellableCallInProgress = false;
                     if (current.terminal.get() == Terminal.CANCEL) {
                         completeCancellation(current);
                     } else {
-                        postTranscript(current, finalText, true);
+                        postTranscript(current, result, true);
                         complete(current);
                     }
                 }
@@ -506,7 +510,7 @@ final class RecordingController implements AutoCloseable {
         post(expectedGeneration, () -> listener.onState(expectedGeneration, next));
     }
 
-    private void postTranscript(Session current, String text, boolean isFinal) {
+    private void postTranscript(Session current, Transcript result, boolean isFinal) {
         long postedNanos = nanoTime.getAsLong();
         post(current.generation, () -> {
             long deliveredNanos = nanoTime.getAsLong();
@@ -514,13 +518,14 @@ final class RecordingController implements AutoCloseable {
             current.uiCallbacks++;
             current.uiQueueTotalNanos += uiQueueNanos;
             current.uiQueueMaxNanos = Math.max(current.uiQueueMaxNanos, uiQueueNanos);
-            if (current.firstUiTranscriptNanos == -1 && !text.isBlank()) {
+            if (current.firstUiTranscriptNanos == -1 && !result.text().isBlank()) {
                 current.firstUiTranscriptNanos = deliveredNanos - current.startedNanos;
             }
             if (isFinal) {
                 listener.onTiming(current.generation, current.timing());
+                listener.onRefined(current.generation, result);
             }
-            listener.onTranscript(current.generation, text, isFinal);
+            listener.onTranscript(current.generation, result.text(), isFinal);
         });
     }
 

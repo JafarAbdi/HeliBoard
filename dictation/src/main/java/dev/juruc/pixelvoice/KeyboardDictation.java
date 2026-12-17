@@ -50,11 +50,13 @@ public final class KeyboardDictation {
         MicrophoneForegroundService.Ticket ticket;
         VoiceRuntime.Stage lastRuntimeCallback;
         final long micActionNanos;
+        final RefineRequest request;
         long firstUiTranscriptNanos = -1;
         Long stopNanos;
         RecordingController.Timing timing;
 
-        Capture(InlineDictation.Session session, long micActionNanos) {
+        Capture(InlineDictation.Session session, long micActionNanos, RefineRequest request) {
+            this.request = request;
             this.session = session;
             this.micActionNanos = micActionNanos;
         }
@@ -111,7 +113,7 @@ public final class KeyboardDictation {
         }
     }
 
-    public void start(int inputType, String privateImeOptions) {
+    public void start(int inputType, String privateImeOptions, String packageName) {
         long micActionNanos = System.nanoTime();
         if (closed || capture != null || !context.getSystemService(UserManager.class).isUserUnlocked()
                 || !DictationTarget.acceptsDictation(inputType, privateImeOptions)) return;
@@ -120,10 +122,14 @@ public final class KeyboardDictation {
             context.startActivity(MainActivity.setupIntent(context));
             return;
         }
+        InlineDictation.Readback snapshot = fresh(WritingMode.enabled(context) ? 600 : 0);
         InlineDictation.Session session = dictation.begin(inputType, privateImeOptions,
-                fresh(0), observation.selection());
+                snapshot, observation.selection());
         if (session == null) return;
-        Capture owner = new Capture(session, micActionNanos);
+        int cursor = Math.min(snapshot.selectionStart(), snapshot.selectionEnd());
+        String before = snapshot.text().substring(Math.max(0, cursor - 600), cursor);
+        Capture owner = new Capture(session, micActionNanos,
+                WritingMode.request(context, packageName, before));
         capture = owner;
         drive(owner);
     }
@@ -368,7 +374,7 @@ public final class KeyboardDictation {
             }
             owner.session.phase = InlineDictation.Phase.PREPARING;
             owner.lease = VoiceApplication.runtimeOf(context).acquire(new CaptureListener(owner));
-            owner.lease.start();
+            owner.lease.start(owner.request);
             return;
         }
         if (capture != owner) return;

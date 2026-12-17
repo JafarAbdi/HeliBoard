@@ -26,6 +26,32 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
 public final class VoiceRuntimeTest {
+    private static final RefineRequest MINIMAL_REQUEST = new RefineRequest(WritingMode.MINIMAL, List.of(), "");
+
+    @Test
+    public void writingModeFollowsTheEditorUnlessOverridden() {
+        assertEquals(WritingMode.PROMPT, WritingMode.forPackage("com.openai.chatgpt"));
+        assertEquals(WritingMode.FORMAL, WritingMode.forPackage("com.google.android.gm"));
+        assertEquals(WritingMode.CASUAL, WritingMode.forPackage("com.whatsapp"));
+        assertEquals(WritingMode.MINIMAL, WritingMode.forPackage("unknown.app"));
+        assertEquals(WritingMode.MINIMAL, WritingMode.forPackage(null));
+        assertEquals(WritingMode.MINIMAL, WritingMode.resolve(true, "AUTO", null));
+        assertEquals(WritingMode.CASUAL, WritingMode.resolve(true, "AUTO", " COM.SLACK "));
+        assertEquals(WritingMode.FORMAL, WritingMode.resolve(true, "FORMAL", "com.slack"));
+        assertEquals(WritingMode.OFF, WritingMode.resolve(false, "AUTO", "com.slack"));
+        assertEquals(WritingMode.OFF, WritingMode.resolve(false, "FORMAL", "com.slack"));
+    }
+
+    @Test
+    public void requestKeepsContextAndUniqueSpellingsOnlyWhenEnabled() {
+        String words = " Kyro, , GitHub\r\nKyro\n  New York ,";
+        assertEquals(new RefineRequest(WritingMode.CASUAL, List.of("Kyro", "GitHub", "New York"), "and\n"),
+                RefineRequest.resolve(WritingMode.resolve(true, "AUTO", "com.slack"), words, "and\n"));
+        assertEquals(new RefineRequest(WritingMode.OFF, List.of(), ""),
+                RefineRequest.resolve(WritingMode.OFF, words, "private"));
+        assertEquals(MINIMAL_REQUEST, RefineRequest.resolve(WritingMode.MINIMAL, " ,\n", ""));
+    }
+
     private static final byte[] MODEL_BYTES = "tiny model".getBytes(StandardCharsets.UTF_8);
 
     @Rule public final TemporaryFolder temporaryFolder = new TemporaryFolder();
@@ -63,7 +89,7 @@ public final class VoiceRuntimeTest {
         ui.runUntil(() -> runtime.stage() == VoiceRuntime.Stage.LOADING);
         Surface surface = new Surface();
         VoiceRuntime.Lease lease = runtime.acquire(surface);
-        lease.start();
+        lease.start(MINIMAL_REQUEST);
         runtime.preload();
         try {
             ui.runUntil(() -> surface.events.contains("stage:RECORDING"));
@@ -88,7 +114,7 @@ public final class VoiceRuntimeTest {
         Surface surface = new Surface();
         VoiceRuntime.Lease lease = runtime.acquire(surface);
         ui.runUntil(() -> surface.events.contains("stage:READY"));
-        lease.start();
+        lease.start(MINIMAL_REQUEST);
         ui.runUntil(() -> surface.events.contains("stage:RECORDING"));
         List<String> beforePreload = List.copyOf(surface.events);
 
@@ -145,7 +171,7 @@ public final class VoiceRuntimeTest {
         VoiceRuntime runtime = runtime(engine, audio, true);
         Surface surface = new Surface();
         VoiceRuntime.Lease lease = runtime.acquire(surface);
-        lease.start();
+        lease.start(MINIMAL_REQUEST);
         assertEquals(0, audio.created());
         assertEquals(0, engine.loadCount.get());
         try {
@@ -184,7 +210,7 @@ public final class VoiceRuntimeTest {
         Surface old = new Surface();
         VoiceRuntime.Lease oldLease = runtime.acquire(old);
         ui.runUntil(() -> old.events.contains("stage:READY"));
-        oldLease.start();
+        oldLease.start(MINIMAL_REQUEST);
         ui.runUntil(() -> old.events.contains("stage:RECORDING"));
         ui.runAvailable();
         audio.permits(0).release();
@@ -195,11 +221,11 @@ public final class VoiceRuntimeTest {
         assertEquals("stage:RELEASED", old.events.get(old.events.size() - 1));
         assertEquals(List.of("stage:CANCELLING"), fresh.events);
 
-        freshLease.start();
+        freshLease.start(MINIMAL_REQUEST);
         ui.runUntil(() -> fresh.events.contains("stage:RECORDING"));
         oldLease.stop();
         oldLease.cancel();
-        oldLease.start();
+        oldLease.start(MINIMAL_REQUEST);
         audio.permits(1).release();
         ui.runUntil(() -> fresh.events.contains("preview:preview"));
         freshLease.stop();
@@ -237,7 +263,7 @@ public final class VoiceRuntimeTest {
         Surface old = new Surface();
         VoiceRuntime.Lease oldLease = runtime.acquire(old);
         ui.runUntil(() -> old.events.contains("stage:READY"));
-        oldLease.start();
+        oldLease.start(MINIMAL_REQUEST);
         ui.runUntil(() -> old.events.contains("stage:RECORDING"));
         audio.permits(0).release();
         ui.runUntil(() -> old.events.contains("preview:preview"));
@@ -245,7 +271,7 @@ public final class VoiceRuntimeTest {
         Surface fresh = new Surface();
         VoiceRuntime.Lease freshLease = runtime.acquire(fresh);
         assertTrue(engine.resetEntered.await(5, TimeUnit.SECONDS));
-        freshLease.start();
+        freshLease.start(MINIMAL_REQUEST);
         ui.runAvailable();
         assertEquals(VoiceRuntime.Stage.CANCELLING, runtime.stage());
 
@@ -269,7 +295,7 @@ public final class VoiceRuntimeTest {
         Surface surface = new Surface();
         VoiceRuntime.Lease lease = runtime.acquire(surface);
         ui.runUntil(() -> surface.events.contains("stage:READY"));
-        lease.start();
+        lease.start(MINIMAL_REQUEST);
         ui.runUntil(() -> surface.events.contains("stage:RECORDING"));
         audio.permits(0).release();
         ui.runUntil(() -> surface.events.contains("preview:preview"));
@@ -307,7 +333,7 @@ public final class VoiceRuntimeTest {
         ui.runUntil(() -> surface.events.contains("stage:READY"));
 
         surface.startOnNextReady = lease;
-        lease.start();
+        lease.start(MINIMAL_REQUEST);
         ui.runUntil(() -> surface.events.stream().filter("stage:RECORDING"::equals).count() == 2);
 
         assertEquals(
@@ -354,7 +380,7 @@ public final class VoiceRuntimeTest {
         VoiceRuntime.Lease lease = runtime.acquire(surface);
         ui.runUntil(() -> surface.events.contains("stage:LOADING"));
         ui.runAvailable();
-        lease.start();
+        lease.start(MINIMAL_REQUEST);
         Runnable pendingStart = ui.takeTask();
         engine.allowLoad.countDown();
         ui.awaitQueuedTask();
@@ -375,7 +401,7 @@ public final class VoiceRuntimeTest {
         VoiceRuntime runtime = runtime(engine, audio, true);
         Surface first = new Surface();
         VoiceRuntime.Lease lease = runtime.acquire(first);
-        lease.start();
+        lease.start(MINIMAL_REQUEST);
         try {
             ui.runUntil(() -> first.events.contains("stage:RECORDING"));
             assertTrue(audio.readEntered.await(5, TimeUnit.SECONDS));
@@ -407,7 +433,7 @@ public final class VoiceRuntimeTest {
         VoiceRuntime.Lease lease = runtime.acquire(surface);
         ui.runUntil(() -> surface.events.contains("stage:MODEL_MISSING"));
 
-        lease.start();
+        lease.start(MINIMAL_REQUEST);
         ui.runAvailable();
         assertEquals(0, engine.startCount.get());
         assertEquals(0, audio.created());
@@ -455,7 +481,7 @@ public final class VoiceRuntimeTest {
         assertEquals(0, opened.get());
         assertEquals(1, engine.loadCount.get());
 
-        lease.start();
+        lease.start(MINIMAL_REQUEST);
         ui.runUntil(() -> surface.events.contains("stage:RECORDING"));
         assertTrue(lease.isActive());
         lease.importModel(opener);
@@ -495,7 +521,7 @@ public final class VoiceRuntimeTest {
         VoiceRuntime.Lease lease = runtime.acquire(surface);
         ui.runUntil(() -> surface.events.contains("stage:READY"));
         surface.closeOnFinal = lease;
-        lease.start();
+        lease.start(MINIMAL_REQUEST);
         ui.runUntil(() -> surface.events.contains("stage:RECORDING"));
         audio.permits(0).release();
         ui.runUntil(() -> surface.events.contains("preview:preview"));
@@ -556,7 +582,7 @@ public final class VoiceRuntimeTest {
             if (stage == VoiceRuntime.Stage.READY && startOnNextReady != null) {
                 VoiceRuntime.Lease lease = startOnNextReady;
                 startOnNextReady = null;
-                lease.start();
+                lease.start(MINIMAL_REQUEST);
             }
         }
 
@@ -622,7 +648,7 @@ public final class VoiceRuntimeTest {
         final AtomicInteger cancelCount = new AtomicInteger();
 
         @Override
-        public void start() {
+        public void start(RefineRequest request) {
             blocks.clear();
             startCount.incrementAndGet();
         }
@@ -681,7 +707,7 @@ public final class VoiceRuntimeTest {
         final CountDownLatch cancelSignal = new CountDownLatch(1);
 
         @Override
-        public String finish() {
+        public Transcript finish() {
             finishEntered.countDown();
             try {
                 cancelSignal.await();

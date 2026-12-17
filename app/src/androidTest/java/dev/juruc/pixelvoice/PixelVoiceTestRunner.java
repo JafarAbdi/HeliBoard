@@ -83,6 +83,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 public final class PixelVoiceTestRunner extends Instrumentation {
+    private static final RefineRequest MINIMAL_REQUEST = new RefineRequest(WritingMode.MINIMAL, List.of(), "");
+
     private static final long UI_TRANSITION_TIMEOUT_SECONDS = 120;
     private static final String EXPECTED_TRANSCRIPT =
             "And so, my fellow Americans, ask not what your country can do for you, "
@@ -411,14 +413,14 @@ public final class PixelVoiceTestRunner extends Instrumentation {
         short[] pcm = readWavPcm16(getContext().getAssets(), "jfk.wav");
         try (NativeEngine engine = new NativeEngine()) {
             engine.load(utf8Model.toString());
-            engine.start();
+            engine.start(MINIMAL_REQUEST);
             for (int offset = 0; offset < pcm.length; offset += 1600) {
                 int count = Math.min(1600, pcm.length - offset);
                 short[] block = new short[count];
                 System.arraycopy(pcm, offset, block, 0, count);
                 engine.feed(block);
             }
-            checkEquals(EXPECTED_TRANSCRIPT, engine.finish(), "JNI transcript");
+            checkEquals(EXPECTED_TRANSCRIPT, engine.finish().text(), "JNI transcript");
         } finally {
             Files.deleteIfExists(utf8Model);
         }
@@ -2472,7 +2474,7 @@ public final class PixelVoiceTestRunner extends Instrumentation {
         @Override
         public void load(String modelPath) {}
         @Override
-        public void start() {}
+        public void start(RefineRequest request) {}
         @Override
         public String feed(short[] pcm) {
             try {
@@ -2484,7 +2486,7 @@ public final class PixelVoiceTestRunner extends Instrumentation {
             }
         }
         @Override
-        public String finish() { return current.finalText; }
+        public Transcript finish() { return new Transcript(current.finalText, current.finalText); }
         @Override
         public void cancel() { if (current != null) current.stop(); }
         @Override
@@ -2567,7 +2569,7 @@ public final class PixelVoiceTestRunner extends Instrumentation {
         @Override
         public void load(String modelPath) { nativeEngine.load(modelPath); }
         @Override
-        public void start() { nativeEngine.start(); }
+        public void start(RefineRequest request) { nativeEngine.start(request); }
         @Override
         public String feed(short[] pcm) {
             String text = nativeEngine.feed(pcm);
@@ -2575,7 +2577,7 @@ public final class PixelVoiceTestRunner extends Instrumentation {
             return text;
         }
         @Override
-        public String finish() { return nativeEngine.finish(); }
+        public Transcript finish() { return nativeEngine.finish(); }
         @Override
         public void cancel() { nativeEngine.cancel(); }
         @Override

@@ -26,6 +26,8 @@ final class VoiceRuntime {
 
         void onTranscript(String text, boolean isFinal);
 
+        default void onRefined(String raw, String text) {}
+
         void onError(String message);
 
         default void onTiming(RecordingController.Timing timing) {}
@@ -43,7 +45,7 @@ final class VoiceRuntime {
             return current == this;
         }
 
-        void start() {
+        void start(RefineRequest request) {
             if (!isActive() || pendingStart != null) {
                 return;
             }
@@ -51,14 +53,13 @@ final class VoiceRuntime {
                     || engineState == RecordingController.State.FINISHING)) {
                 return;
             }
-            pendingStart = this;
+            pendingStart = request;
             uiExecutor.execute(VoiceRuntime.this::drainPendingStart);
         }
 
         void stop() {
-            if (pendingStart == this) {
-                pendingStart = null;
-            }
+            if (!isActive()) return;
+            pendingStart = null;
             if (ownsOperation(this)) {
                 controller.stop();
             }
@@ -68,9 +69,7 @@ final class VoiceRuntime {
             if (!isActive()) {
                 return;
             }
-            if (pendingStart == this) {
-                pendingStart = null;
-            }
+            pendingStart = null;
             if (ownsOperation(this)) {
                 controller.cancel();
             }
@@ -124,7 +123,7 @@ final class VoiceRuntime {
     private RecordingController.State engineState = RecordingController.State.LOADING;
     private Operation operation;
     private Lease current;
-    private Lease pendingStart;
+    private RefineRequest pendingStart;
     private Stage pushedStage;
 
     VoiceRuntime(
@@ -181,9 +180,7 @@ final class VoiceRuntime {
         if (current != lease) {
             return;
         }
-        if (pendingStart == lease) {
-            pendingStart = null;
-        }
+        pendingStart = null;
         if (ownsOperation(lease)) {
             controller.cancel();
         }
@@ -219,8 +216,8 @@ final class VoiceRuntime {
     }
 
     private void drainPendingStart() {
-        Lease lease = pendingStart;
-        if (lease == null || lease != current || modelPhase != ModelPhase.VERIFIED
+        Lease lease = current;
+        if (pendingStart == null || modelPhase != ModelPhase.VERIFIED
                 || (engineState != RecordingController.State.LOADING
                         && engineState != RecordingController.State.READY)) {
             return;
@@ -231,8 +228,8 @@ final class VoiceRuntime {
             if (controller.state() == RecordingController.State.ERROR) {
                 return;
             }
+            generation = controller.startRecording(pendingStart);
             pendingStart = null;
-            generation = controller.startRecording();
         }
         lease.captureClosure = controller.captureClosure(generation);
         operation = new Operation(generation, lease);
@@ -287,6 +284,12 @@ final class VoiceRuntime {
             if (target != null) {
                 target.listener.onTranscript(text, isFinal);
             }
+        }
+
+        @Override
+        public void onRefined(long generation, Transcript result) {
+            Lease target = resultTarget(generation);
+            if (target != null) target.listener.onRefined(result.raw(), result.text());
         }
 
         @Override

@@ -1321,7 +1321,7 @@ public class LatinIME extends InputMethodService implements
         if (KeyCode.VOICE_INPUT == event.getKeyCode()) {
             final EditorInfo editorInfo = getCurrentInputEditorInfo();
             if (editorInfo != null) {
-                mDictation.start(editorInfo.inputType, editorInfo.privateImeOptions);
+                mDictation.start(editorInfo.inputType, editorInfo.privateImeOptions, editorInfo.packageName);
             }
             return;
         }

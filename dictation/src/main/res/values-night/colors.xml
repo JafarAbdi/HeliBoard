@@ -1,0 +1,10 @@
+<resources>
+    <color name="voice_page">#12161D</color>
+    <color name="voice_field">#1B212B</color>
+    <color name="voice_outline">#737F90</color>
+    <color name="voice_text">#F1F4FA</color>
+    <color name="voice_secondary">#B6C1D2</color>
+    <color name="voice_accent">#A8C7FF</color>
+    <color name="voice_on_accent">#072B60</color>
+    <color name="voice_inactive">#303B4B</color>
+</resources>

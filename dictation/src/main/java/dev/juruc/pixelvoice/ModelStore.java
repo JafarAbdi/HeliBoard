@@ -28,6 +28,11 @@ final class ModelStore implements AutoCloseable {
             + "e964315c3683c5c767418452ccce0819f455ac11/" + MODEL_FILE;
     static final Artifact PRODUCTION_ARTIFACT =
             new Artifact(MODEL_FILE, MODEL_SIZE, MODEL_SHA256);
+    static final Artifact REFINER_ARTIFACT = new Artifact(
+            "phonon-refiner-1.7b-Q4_K_S-e4.gguf", 988_453_504L,
+            "8ef78f5f5d0a052a032034365a07e4045043c9a5adb7364c1404d1f9d938258a");
+    static final String REFINER_URL = "https://huggingface.co/Infatoshi/phonon-refiner-1.7b/resolve/"
+            + "90e40ad29f234f3c3e8261e2af6acd9d126bf8d8/" + REFINER_ARTIFACT.fileName();
 
     record Artifact(String fileName, long size, String sha256) {
         Artifact {

@@ -28,6 +28,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
 public final class VoiceCaptureRetirementTest {
+    private static final RefineRequest MINIMAL_REQUEST = new RefineRequest(WritingMode.MINIMAL, List.of(), "");
+
     private static final byte[] MODEL_BYTES = "tiny model".getBytes(StandardCharsets.UTF_8);
 
     @Rule public final TemporaryFolder temporaryFolder = new TemporaryFolder();
@@ -64,7 +66,7 @@ public final class VoiceCaptureRetirementTest {
         Surface old = new Surface();
         VoiceRuntime.Lease oldLease = acquire(runtime, old);
         ui.runUntil(() -> runtime.stage() == VoiceRuntime.Stage.READY);
-        oldLease.start();
+        oldLease.start(MINIMAL_REQUEST);
         ui.runUntil(() -> runtime.stage() == VoiceRuntime.Stage.RECORDING);
         await(oldSource.readEntered, "old capture did not read");
 
@@ -77,7 +79,7 @@ public final class VoiceCaptureRetirementTest {
             assertSame(uiThread, Thread.currentThread());
             retirements.add("old closed:" + oldSource.closed);
         });
-        freshLease.start();
+        freshLease.start(MINIMAL_REQUEST);
         ui.runAvailable();
 
         assertFalse(oldLease.isActive());
@@ -126,7 +128,7 @@ public final class VoiceCaptureRetirementTest {
             }
 
             @Override
-            public void start() {
+            public void start(RefineRequest request) {
                 starts.incrementAndGet();
             }
         };
@@ -136,7 +138,7 @@ public final class VoiceCaptureRetirementTest {
         VoiceRuntime runtime = runtime(engine, audio);
         Surface old = new Surface();
         VoiceRuntime.Lease oldLease = acquire(runtime, old);
-        oldLease.start();
+        oldLease.start(MINIMAL_REQUEST);
         try {
             ui.runUntil(() -> runtime.stage() == VoiceRuntime.Stage.RECORDING);
             await(oldSource.readEntered, "old capture did not read during load");
@@ -144,7 +146,7 @@ public final class VoiceCaptureRetirementTest {
             VoiceRuntime.Lease freshLease = acquire(runtime, fresh);
             List<Boolean> retirements = new ArrayList<>();
             oldLease.closeAfterCapture(() -> retirements.add(oldSource.closed));
-            freshLease.start();
+            freshLease.start(MINIMAL_REQUEST);
             await(oldSource.closeEntered, "preemption did not close capture during load");
             ui.runAvailable();
             assertEquals(List.of(), retirements);
@@ -190,10 +192,10 @@ public final class VoiceCaptureRetirementTest {
         VoiceRuntime runtime = runtime(engine, audio);
         VoiceRuntime.Lease lease = acquire(runtime, new Surface());
         ui.runUntil(() -> runtime.stage() == VoiceRuntime.Stage.LOADING);
-        lease.start();
+        lease.start(MINIMAL_REQUEST);
         List<String> retirements = new ArrayList<>();
         lease.closeAfterCapture(() -> retirements.add("active:" + lease.isActive()));
-        lease.start();
+        lease.start(MINIMAL_REQUEST);
         try {
             ui.runUntil(() -> retirements.size() == 1);
             assertEquals(List.of("active:false"), retirements);
@@ -206,7 +208,7 @@ public final class VoiceCaptureRetirementTest {
         ui.runAvailable();
         assertEquals(0, audio.created.get());
         VoiceRuntime.Lease fresh = acquire(runtime, new Surface());
-        fresh.start();
+        fresh.start(MINIMAL_REQUEST);
         ui.runUntil(() -> runtime.stage() == VoiceRuntime.Stage.RECORDING);
         await(audio.sources.get(0).readEntered, "fresh lease did not capture");
         assertEquals(1, audio.created.get());
@@ -226,7 +228,7 @@ public final class VoiceCaptureRetirementTest {
             lease.closeAfterCapture(() -> retirements.add("closed:" + source.closed));
         };
         ui.runUntil(() -> runtime.stage() == VoiceRuntime.Stage.READY);
-        lease.start();
+        lease.start(MINIMAL_REQUEST);
         ui.runUntil(() -> surface.events.contains("preview:preview"));
         lease.stop();
         await(source.closeEntered, "Stop did not close capture");
@@ -251,7 +253,7 @@ public final class VoiceCaptureRetirementTest {
         ControlledSource source = new ControlledSource();
         source.failRead = true;
         Surface surface = controller(new RecordingControllerTest.FakeEngine(), audio(source));
-        long generation = controller.startRecording();
+        long generation = controller.startRecording(MINIMAL_REQUEST);
         CompletionStage<Void> closure = controller.captureClosure(generation);
         await(source.closeEntered, "failed read did not close source");
         assertFalse(closure.toCompletableFuture().isDone());
@@ -285,7 +287,7 @@ public final class VoiceCaptureRetirementTest {
             }
         };
         Surface surface = controller(engine, audio(source));
-        long generation = controller.startRecording();
+        long generation = controller.startRecording(MINIMAL_REQUEST);
         CompletionStage<Void> closure = controller.captureClosure(generation);
         await(source.readEntered, "capture did not read");
         controller.cancel();
@@ -310,7 +312,7 @@ public final class VoiceCaptureRetirementTest {
         VoiceRuntime runtime = runtime(new RecordingControllerTest.FakeEngine(), audio);
         VoiceRuntime.Lease lease = acquire(runtime, new Surface());
         ui.runUntil(() -> runtime.stage() == VoiceRuntime.Stage.READY);
-        lease.start();
+        lease.start(MINIMAL_REQUEST);
         ui.runUntil(() -> runtime.stage() == VoiceRuntime.Stage.RECORDING);
         await(audio.createEntered, "source construction did not begin");
         List<String> retirements = new ArrayList<>();
@@ -335,7 +337,7 @@ public final class VoiceCaptureRetirementTest {
         ControlledAudioFactory audio = audio();
         audio.creationFailure = new IllegalStateException("source construction failed");
         Surface surface = controller(new RecordingControllerTest.FakeEngine(), audio);
-        long generation = controller.startRecording();
+        long generation = controller.startRecording(MINIMAL_REQUEST);
         ui.runUntil(() -> surface.events.contains("error:source construction failed"));
         controller.captureClosure(generation).toCompletableFuture().get(5, TimeUnit.SECONDS);
         assertEquals(RecordingController.State.READY, controller.state());
@@ -350,13 +352,13 @@ public final class VoiceCaptureRetirementTest {
         ControlledSource source = new ControlledSource();
         RecordingControllerTest.FakeEngine engine = new RecordingControllerTest.FakeEngine() {
             @Override
-            public void start() {
+            public void start(RefineRequest request) {
                 awaitSignal(source.readEntered, "capture did not read before inference interrupt");
                 Thread.currentThread().interrupt();
             }
         };
         Surface surface = controller(engine, audio(source));
-        long generation = controller.startRecording();
+        long generation = controller.startRecording(MINIMAL_REQUEST);
         await(source.closeEntered, "interrupted inference did not close source");
         ui.runUntil(() -> surface.events.contains("error:InterruptedException"));
         assertEquals(RecordingController.State.READY, controller.state());
@@ -378,7 +380,7 @@ public final class VoiceCaptureRetirementTest {
     public void controllerCloseDoesNotFilterCaptureClosureByUiGeneration() throws Exception {
         ControlledSource source = new ControlledSource();
         Surface surface = controller(new RecordingControllerTest.FakeEngine(), audio(source));
-        long generation = controller.startRecording();
+        long generation = controller.startRecording(MINIMAL_REQUEST);
         CompletionStage<Void> closure = controller.captureClosure(generation);
         await(source.readEntered, "capture did not read");
         List<String> retirements = new ArrayList<>();

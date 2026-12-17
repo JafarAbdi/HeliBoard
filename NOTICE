@@ -41,7 +41,18 @@ Submodule revision and maintenance: EXTERNAL_SOURCES.md
 License: MIT
 Includes ggml, Copyright (c) 2023-2026 The ggml authors, MIT.
 
-Keyboard attribution and the existing transcribe.cpp and ggml license texts accompany the APK in assets/NOTICE.txt.
+llama.cpp
+Source: https://github.com/ggml-org/llama.cpp
+Submodule revision and maintenance: EXTERNAL_SOURCES.md
+Copyright (c) 2023-2026 The ggml authors
+License: MIT
+
+Phonon Refiner 1.7B Q4_K_S-e4 model (optional, downloaded by the user, not shipped)
+Distributor source: https://huggingface.co/Infatoshi/phonon-refiner-1.7b
+Distributor revision: 90e40ad29f234f3c3e8261e2af6acd9d126bf8d8
+License: LFM Open License v1.0
+
+Keyboard attribution and the transcribe.cpp, ggml, and llama.cpp license texts accompany the APK in assets/NOTICE.txt.
 The combined application is governed by the GPL text in LICENSE.
 The pre-fork dictation MIT notice is preserved in dictation/LICENSE.
 
