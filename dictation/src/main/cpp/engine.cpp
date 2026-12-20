@@ -28,6 +28,58 @@ constexpr size_t kMinAudioSamples = 320;
 constexpr int kThreads = 5;
 // why: measured on Pixel 10 with cached head, 4 big-core threads took 0.76-1.03 s short, 2.09-2.34 s long vs 1.0-1.2 / 2.6-3.1 s with 5 unpinned. 5 pinned tied; 6 took 2.5-2.7 s long.
 constexpr int kRefinerThreads = 4;
+// why: measured on Pixel 10 (KleidiAI=ON, OpenMP=OFF), n_rs_seq=4 cuts decode 1.20x short, 1.33x medium, 2.00x long with exact greedy parity.
+constexpr int kLookupMaxDraft = 4;
+
+struct BatchGuard {
+    llama_batch batch;
+    explicit BatchGuard(int32_t capacity) : batch(llama_batch_init(capacity, 0, 1)) {}
+    ~BatchGuard() { llama_batch_free(batch); }
+    BatchGuard(const BatchGuard &) = delete;
+    BatchGuard & operator=(const BatchGuard &) = delete;
+};
+
+void lookup_propose(const std::vector<llama_token> & user_toks,
+                    const std::vector<llama_token> & out,
+                    int & cursor,
+                    std::vector<llama_token> & draft) {
+    draft.clear();
+    const int ulen = static_cast<int>(user_toks.size());
+    if (ulen < 2 || out.empty()) return;
+
+    auto try_ngram = [&](int n, int max_start_pos) -> bool {
+        if (static_cast<int>(out.size()) < n || ulen <= n) return false;
+        const int lim = std::min(ulen - n - 1, max_start_pos);
+        if (lim < 0) return false;
+        const int tail0 = static_cast<int>(out.size()) - n;
+        auto match_at = [&](int rel) -> bool {
+            for (int j = 0; j < n; ++j) {
+                if (user_toks[rel + j] != out[tail0 + j]) return false;
+            }
+            return true;
+        };
+        int hit = -1;
+        const int start_min = std::max(0, std::min(cursor - 4, lim));
+        for (int rel = start_min; rel <= lim; ++rel) {
+            if (match_at(rel)) { hit = rel + n; break; }
+        }
+        if (hit < 0) {
+            for (int rel = 0; rel < start_min; ++rel) {
+                if (match_at(rel)) { hit = rel + n; break; }
+            }
+        }
+        if (hit < 0) return false;
+        const int take = std::min(kLookupMaxDraft, ulen - hit);
+        if (take <= 0) return false;
+        for (int j = 0; j < take; ++j) draft.push_back(user_toks[hit + j]);
+        cursor = hit;
+        return true;
+    };
+
+    if (try_ngram(3, ulen - 4)) return;
+    if (try_ngram(2, ulen - 3)) return;
+    if (out.size() <= 3) try_ngram(1, std::min(8, ulen - 2));
+}
 
 #ifdef __ANDROID__
 struct RefinerAffinity {
@@ -144,60 +196,191 @@ struct Engine::Refiner {
     const llama_vocab * vocab;
     std::string cached_head;
     std::vector<uint8_t> state;
+    std::string prefilled_head;
+    std::string prefilled_before;
+    int head_tokens = 0;
+    int prefix_len = 0;
+    bool prefix_ready = false;
 
-    std::string generate(const std::string & raw, const std::string & mode_line, const RefineRequest & request,
-                         int & prompt_tokens, int & generated) {
+    std::vector<llama_token> tokenize_all(const std::string & text) const {
+        const int n = -llama_tokenize(vocab, text.data(), text.size(), nullptr, 0, false, true);
+        if (n <= 0) return {};
+        std::vector<llama_token> out(n);
+        const int w = llama_tokenize(vocab, text.data(), text.size(), out.data(), out.size(), false, true);
+        if (w < 0) return {};
+        out.resize(w);
+        return out;
+    }
+
+    static void fill_batch(llama_batch & batch, const llama_token * toks, int count, int pos0, bool all_logits) {
+        batch.n_tokens = count;
+        for (int i = 0; i < count; ++i) {
+            batch.token[i] = toks[i];
+            batch.pos[i] = pos0 + i;
+            batch.n_seq_id[i] = 1;
+            batch.seq_id[i][0] = 0;
+            batch.logits[i] = (all_logits || i == count - 1) ? 1 : 0;
+        }
+    }
+
+    static std::string build_head(const std::string & mode_line, const RefineRequest & request) {
         std::string head =
             "<|startoftext|><|im_start|>system\nRewrite the raw dictation transcript into the exact text "
             "the speaker intended. Fix recognition errors and technical terms, keep the speaker's wording "
             "and casing style, do not add or drop content.\n" + mode_line;
         if (!request.vocabulary.empty()) head += "\nVocabulary the speaker may use: " + request.vocabulary;
+        return head;
+    }
+
+    static std::string build_before_block(const RefineRequest & request) {
         const auto before = request.before_text();
-        std::string tail;
-        if (!before.empty()) tail = "\nBefore cursor: " + before;
-        tail += "<|im_end|>\n<|im_start|>user\n" + request.join(raw) + "<|im_end|>\n<|im_start|>assistant\n<think></think>";
+        return (before.empty() ? std::string{} : "\nBefore cursor: " + before) + "<|im_end|>\n<|im_start|>user\n";
+    }
+
+    bool load_head(const std::string & head) {
         auto * ctx = context.get();
-        std::vector<llama_token> tokens(llama_n_ctx(ctx));
-        auto tokenize = [&](const std::string & text) {
-            return llama_tokenize(vocab, text.data(), text.size(), tokens.data(), tokens.size(), false, true);
-        };
-        const int raw_tokens = tokenize(raw);
-        const int head_tokens = tokenize(head);
-        if (raw_tokens <= 0 || head_tokens <= 0) return {};
-        // why: LFM's recurrent state cannot be rewound by removing a suffix of the KV cache.
-        auto memory = llama_get_memory(ctx);
+        auto * memory = llama_get_memory(ctx);
         llama_memory_clear(memory, true);
-        if (head != cached_head || state.empty() || !llama_state_seq_set_data(ctx, state.data(), state.size(), 0)) {
-            if (head == cached_head) llama_memory_clear(memory, true);
-            if (llama_decode(ctx, llama_batch_get_one(tokens.data(), head_tokens)) != 0) return {};
-            cached_head = head;
-            state.clear();
-            state.resize(llama_state_seq_get_size(ctx, 0));
-            if (!state.empty()) state.resize(llama_state_seq_get_data(ctx, state.data(), state.size(), 0));
+        if (head == cached_head && !state.empty() && llama_state_seq_set_data(ctx, state.data(), state.size(), 0)) {
+            return true;
         }
-        const int tail_tokens = tokenize(tail);
-        if (tail_tokens <= 0) return {};
-        prompt_tokens = head_tokens + tail_tokens;
+        const auto toks = tokenize_all(head);
+        if (toks.empty() || static_cast<int>(toks.size()) >= static_cast<int>(llama_n_ctx(ctx))) return false;
+        llama_memory_clear(memory, true);
+        BatchGuard bg(static_cast<int32_t>(toks.size()));
+        fill_batch(bg.batch, toks.data(), static_cast<int>(toks.size()), 0, false);
+        if (llama_decode(ctx, bg.batch) != 0) return false;
+        cached_head = head;
+        head_tokens = static_cast<int>(toks.size());
+        state.clear();
+        state.resize(llama_state_seq_get_size(ctx, 0));
+        if (!state.empty()) state.resize(llama_state_seq_get_data(ctx, state.data(), state.size(), 0));
+        return true;
+    }
+
+    void prefill_prefix(const std::string & mode_line, const RefineRequest & request) {
+        prefix_ready = false;
+        const auto head = build_head(mode_line, request);
+        const auto before_block = build_before_block(request);
+        if (!load_head(head)) return;
+        const auto btoks = tokenize_all(before_block);
+        auto * ctx = context.get();
+        if (btoks.empty() || head_tokens + static_cast<int>(btoks.size()) >= static_cast<int>(llama_n_ctx(ctx))) {
+            return;
+        }
+        BatchGuard bg(static_cast<int32_t>(btoks.size()));
+        fill_batch(bg.batch, btoks.data(), static_cast<int>(btoks.size()), head_tokens, false);
+        if (llama_decode(ctx, bg.batch) != 0) return;
+        prefilled_head = head;
+        prefilled_before = before_block;
+        prefix_len = head_tokens + static_cast<int>(btoks.size());
+        prefix_ready = true;
+    }
+
+    std::string generate(const std::string & raw, const std::string & mode_line, const RefineRequest & request,
+                         int & prompt_tokens, int & generated) {
+        auto * ctx = context.get();
+        auto * memory = llama_get_memory(ctx);
+        const int n_ctx = static_cast<int>(llama_n_ctx(ctx));
+
+        const auto head = build_head(mode_line, request);
+        const auto before_block = build_before_block(request);
+        const auto joined_raw = request.join(raw);
+        const std::string user_tail = joined_raw + "<|im_end|>\n<|im_start|>assistant\n<think></think>";
+
+        const auto user_toks = tokenize_all(joined_raw);
+        if (user_toks.empty()) return {};
+
+        const bool use_prefilled = prefix_ready && prefilled_head == head && prefilled_before == before_block;
+        prefix_ready = false;
+
+        std::vector<llama_token> suffix_toks;
+        int pos = 0;
+        if (use_prefilled) {
+            suffix_toks = tokenize_all(user_tail);
+            pos = prefix_len;
+        } else {
+            if (!load_head(head)) return {};
+            suffix_toks = tokenize_all(before_block + user_tail);
+            pos = head_tokens;
+        }
+        if (suffix_toks.empty() || pos + static_cast<int>(suffix_toks.size()) >= n_ctx) return {};
+
+        prompt_tokens = pos + static_cast<int>(suffix_toks.size());
+        BatchGuard bg(std::max(static_cast<int32_t>(suffix_toks.size()), static_cast<int32_t>(kLookupMaxDraft + 1)));
+        fill_batch(bg.batch, suffix_toks.data(), static_cast<int>(suffix_toks.size()), pos, false);
+        if (llama_decode(ctx, bg.batch) != 0) return {};
+        pos += static_cast<int>(suffix_toks.size());
+
         llama_sampler_reset(sampler.get());
-        auto batch = llama_batch_get_one(tokens.data(), tail_tokens);
-        const int limit = raw_tokens * 3 / 2 + 32;
-        while (generated < limit) {
-            if (prompt_tokens + generated > static_cast<int>(tokens.size()) || llama_decode(ctx, batch) != 0) {
-                return {};
+        const int limit = static_cast<int>(user_toks.size()) * 3 / 2 + 32;
+        std::vector<llama_token> out;
+        out.reserve(limit);
+        std::vector<llama_token> draft;
+        int cursor = 0;
+
+        llama_token next_tok = llama_sampler_sample(sampler.get(), ctx, bg.batch.n_tokens - 1);
+        if (!llama_vocab_is_eog(vocab, next_tok)) {
+            out.push_back(next_tok);
+            while (static_cast<int>(out.size()) < limit) {
+                lookup_propose(user_toks, out, cursor, draft);
+                const int n_in = 1 + static_cast<int>(draft.size());
+                if (pos + n_in > n_ctx) return {};
+                bg.batch.n_tokens = n_in;
+                bg.batch.token[0] = next_tok;
+                bg.batch.pos[0] = pos;
+                bg.batch.n_seq_id[0] = 1;
+                bg.batch.seq_id[0][0] = 0;
+                bg.batch.logits[0] = 1;
+                for (int i = 0; i < static_cast<int>(draft.size()); ++i) {
+                    bg.batch.token[i + 1] = draft[i];
+                    bg.batch.pos[i + 1] = pos + i + 1;
+                    bg.batch.n_seq_id[i + 1] = 1;
+                    bg.batch.seq_id[i + 1][0] = 0;
+                    bg.batch.logits[i + 1] = 1;
+                }
+                if (llama_decode(ctx, bg.batch) != 0) return {};
+
+                int accepted = 0;
+                bool done = false;
+                llama_token corrected = 0;
+                for (int i = 0; i < n_in; ++i) {
+                    const llama_token pred = llama_sampler_sample(sampler.get(), ctx, i);
+                    if (llama_vocab_is_eog(vocab, pred)) {
+                        done = true;
+                        break;
+                    }
+                    if (i < static_cast<int>(draft.size()) && pred == draft[i]) {
+                        out.push_back(pred);
+                        accepted++;
+                        if (static_cast<int>(out.size()) >= limit) {
+                            done = true;
+                            break;
+                        }
+                    } else {
+                        corrected = pred;
+                        accepted = i;
+                        break;
+                    }
+                }
+                if (done) break;
+
+                const int keep_end = pos + accepted + 1;
+                if (accepted < static_cast<int>(draft.size()) && !llama_memory_seq_rm(memory, 0, keep_end, -1)) {
+                    return {};
+                }
+                pos = keep_end;
+                next_tok = corrected;
+                out.push_back(next_tok);
             }
-            const llama_token token = llama_sampler_sample(sampler.get(), ctx, -1);
-            if (llama_vocab_is_eog(vocab, token)) {
-                break;
-            }
-            tokens[generated++] = token;
-            batch = llama_batch_get_one(&tokens[generated - 1], 1);
         }
-        const int bytes = -llama_detokenize(vocab, tokens.data(), generated, nullptr, 0, false, false);
+        generated = static_cast<int>(out.size());
+        if (generated == 0) return {};
+        const int bytes = -llama_detokenize(vocab, out.data(), generated, nullptr, 0, false, false);
+        if (bytes < 0) return {};
         std::string output(bytes, '\0');
-        const int written = llama_detokenize(vocab, tokens.data(), generated, output.data(), bytes, false, false);
-        if (written < 0) {
-            return {};
-        }
+        const int written = llama_detokenize(vocab, out.data(), generated, output.data(), bytes, false, false);
+        if (written < 0) return {};
         output.resize(written);
         return trim(output);
     }
@@ -269,6 +452,19 @@ void Engine::start(const RefineRequest & request) {
     cancelled_.store(false, std::memory_order_release);
     float_pcm_.clear();
     active_ = true;
+    if (!mode_line_.empty()) {
+        try {
+#ifdef __ANDROID__
+            RefinerAffinity affinity;
+#endif
+            ensure_refiner();
+            if (refiner_ && !cancelled_.load(std::memory_order_acquire)) {
+                refiner_->prefill_prefix(mode_line_, request_);
+            }
+        } catch (...) {
+            if (refiner_) refiner_->prefix_ready = false;
+        }
+    }
 }
 
 std::string Engine::feed(const int16_t * pcm, size_t sample_count) {
@@ -352,6 +548,7 @@ void Engine::ensure_refiner() {
         auto params = llama_context_default_params();
         params.n_ctx = 2048;
         params.n_threads = params.n_threads_batch = kRefinerThreads;
+        params.n_rs_seq = kLookupMaxDraft;
         next->context.reset(llama_init_from_model(next->model.get(), params));
         next->sampler.reset(llama_sampler_init_greedy());
         next->vocab = llama_model_get_vocab(next->model.get());
@@ -412,6 +609,7 @@ void Engine::reset() noexcept {
     active_ = false;
     cancelled_.store(false, std::memory_order_release);
     float_pcm_.clear();
+    if (refiner_) refiner_->prefix_ready = false;
 }
 
 bool Engine::abort_requested(void * user_data) noexcept {
