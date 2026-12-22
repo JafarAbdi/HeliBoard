@@ -1,5 +1,6 @@
 #include "engine.h"
 
+#include "ggml-cpu.h"
 #include "llama-cpp.h"
 #include "transcribe.h"
 #include "unicode.h"
@@ -190,7 +191,13 @@ std::string RefineRequest::join(const std::string & raw) const {
 }
 
 struct Engine::Refiner {
+    struct FreeThreadpool {
+        void operator()(ggml_threadpool * pool) const { ggml_threadpool_free(pool); }
+    };
+
     llama_model_ptr model;
+    // why: members are destroyed in reverse order, and the context uses the pool until it is destroyed.
+    std::unique_ptr<ggml_threadpool, FreeThreadpool> threadpool;
     llama_context_ptr context;
     llama_sampler_ptr sampler;
     const llama_vocab * vocab;
@@ -550,11 +557,15 @@ void Engine::ensure_refiner() {
         params.n_threads = params.n_threads_batch = kRefinerThreads;
         params.n_rs_seq = kLookupMaxDraft;
         next->context.reset(llama_init_from_model(next->model.get(), params));
+        // why: without a pool, ggml creates and joins its threads on every decode; workers inherit the RefinerAffinity of the calling thread.
+        auto pool_params = ggml_threadpool_params_default(kRefinerThreads);
+        next->threadpool.reset(ggml_threadpool_new(&pool_params));
         next->sampler.reset(llama_sampler_init_greedy());
         next->vocab = llama_model_get_vocab(next->model.get());
         if (!next->context || !next->sampler || !next->vocab) {
             throw std::runtime_error("initialization failed");
         }
+        llama_attach_threadpool(next->context.get(), next->threadpool.get(), next->threadpool.get());
         llama_set_abort_callback(next->context.get(), &Engine::abort_requested, &cancelled_);
         refiner_ = std::move(next);
     } catch (...) {
